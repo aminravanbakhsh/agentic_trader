@@ -3,6 +3,7 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
 
+from app import market
 from app.config import MODEL_NAME
 
 PRICE_SYSTEM_PROMPT = (
@@ -20,7 +21,7 @@ def get_price_summary(ticker: str, period: str = "3mo") -> dict:
         if hist.empty:
             return {"error": f"No price data found for {ticker}"}
 
-        close = hist["Close"]
+        close = hist["Close"].dropna()  # today's bar is NaN until the close
         returns = close.pct_change().dropna()
 
         return {
@@ -48,7 +49,7 @@ def get_risk_flags(ticker: str, period: str = "3mo") -> dict:
         if hist.empty:
             return {"error": f"No price data found for {ticker}"}
 
-        close = hist["Close"]
+        close = hist["Close"].dropna()  # today's bar is NaN until the close
         rolling_max = close.cummax()
         drawdown = (close / rolling_max - 1.0).min() * 100
         returns = close.pct_change().dropna()
@@ -95,7 +96,38 @@ def get_company_snapshot(ticker: str) -> dict:
         return {"error": f"Failed to fetch company snapshot for {ticker}: {exc}"}
 
 
-PRICE_TOOLS = [get_price_summary, get_risk_flags, get_company_snapshot]
+@tool
+def get_stock_details(ticker: str) -> dict:
+    """Return the company profile and key stock details: price, day change, 52-week
+    range, market cap, P/E, EPS, beta, dividend yield, analyst target and rating."""
+    return market.get_details(ticker)
+
+
+@tool
+def get_technical_indicators(ticker: str) -> dict:
+    """Return technical indicators (SMA 20/50/200, RSI 14, MACD, momentum, volatility)
+    with a bullish / bearish / neutral reading for each."""
+    return market.get_indicators(ticker)
+
+
+@tool
+def get_valuation_inputs(ticker: str) -> dict:
+    """Return the inputs for a valuation: price, free cash flow history (oldest to
+    newest), revenue history, shares outstanding, total debt, total cash, EPS,
+    forward EPS, EBITDA, enterprise value, book value per share and beta."""
+    from app.valuation import get_inputs
+
+    return get_inputs(ticker)
+
+
+PRICE_TOOLS = [
+    get_stock_details,
+    get_valuation_inputs,
+    get_technical_indicators,
+    get_price_summary,
+    get_risk_flags,
+    get_company_snapshot,
+]
 
 
 def create_price_agent():

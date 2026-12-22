@@ -12,7 +12,7 @@ def get_price_summary(ticker: str, period: str = "3mo") -> dict:
         if hist.empty:
             return {"error": f"No price data found for {ticker}"}
 
-        close = hist["Close"]
+        close = hist["Close"].dropna()  # today's bar is NaN until the close
         returns = close.pct_change().dropna()
 
         return {
@@ -36,7 +36,7 @@ def get_risk_flags(ticker: str, period: str = "3mo") -> dict:
         if hist.empty:
             return {"error": f"No price data found for {ticker}"}
 
-        close = hist["Close"]
+        close = hist["Close"].dropna()  # today's bar is NaN until the close
         rolling_max = close.cummax()
         drawdown = (close / rolling_max - 1.0).min() * 100
         returns = close.pct_change().dropna()

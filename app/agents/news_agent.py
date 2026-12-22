@@ -3,6 +3,7 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
 
+from app import market
 from app.config import MODEL_NAME
 
 NEWS_SYSTEM_PROMPT = (
@@ -60,7 +61,14 @@ def search_web(query: str, max_results: int = 5) -> list[dict]:
         return [{"error": f"Web search failed: {exc}"}]
 
 
-NEWS_TOOLS = [search_news, search_web]
+@tool
+def get_company_news(ticker: str) -> dict:
+    """Return the 5 most recent news items about a company (title, source, date, url,
+    and a positive / negative / neutral tone), from Yahoo Finance or DuckDuckGo."""
+    return market.get_news(ticker, 5)
+
+
+NEWS_TOOLS = [get_company_news, search_news, search_web]
 
 
 def create_news_agent():

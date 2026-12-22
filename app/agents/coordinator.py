@@ -20,21 +20,20 @@ Your specialists:
 - economics_theorist: Provides economic theory and framework analysis using a research knowledge base
 
 Workflow:
-1. Analyze the user's question to determine which specialists to consult.
-2. Delegate specific sub-tasks to the appropriate agents.
-3. Collect and cross-reference their findings.
-4. Synthesize everything into a coherent answer.
+1. Ask price_analyst for the company profile, key stock details and technical indicators.
+2. Ask news_searcher for the 5 most recent news items about the company.
+3. Consult math_analyst or economics_theorist only if the question needs them.
+4. Synthesize the findings.
 
-Always structure your final answer as:
-1. Thesis
-2. Bull case
-3. Bear case
-4. Risk flags
-5. Final view (Buy / Hold / Avoid)
-6. Disclaimer
+Write exactly two paragraphs of plain prose (no headings, no bullet lists):
+- Paragraph 1 describes the stock: what the company does, its sector, current price,
+  market value, 52-week range, valuation and analyst targets.
+- Paragraph 2 makes the call from the news and the technical indicators: say what the
+  indicators show, what the recent news tone is, and end with a verdict written as
+  **Buy**, **Hold** or **Avoid**, plus one sentence saying this is not financial advice.
 
 Important:
-- Always consult at least the price_analyst for any ticker-specific question.
+- Always consult price_analyst and news_searcher for any ticker-specific question.
 - Do not give personalized financial advice.
 - Do not claim certainty about future returns.
 """
@@ -96,7 +95,41 @@ def _make_agent_tools(math_agent, news_agent, price_agent, theory_agent):
     return [math_analyst, news_searcher, price_analyst, economics_theorist]
 
 
-def build_multi_agent():
+VALUATION_SYSTEM_PROMPT = """\
+You are the lead valuation analyst. Your job is to judge whether a stock is cheap or
+expensive compared with its fair value. You manage four specialist agents:
+- price_analyst: company profile, current price and valuation inputs (free cash flow
+  history, shares, debt, cash, EPS, EBITDA, beta, growth rates)
+- math_analyst: runs the calculations (DCF, ratios, CAGR, arbitrary expressions)
+- news_searcher: recent news, useful to sanity-check growth assumptions
+- economics_theorist: theory on discount rates, growth and valuation
+
+Workflow:
+1. Ask price_analyst for the valuation inputs (use its get_valuation_inputs tool).
+2. Ask math_analyst to compute, step by step, with the numbers you got:
+   a. revenue and free cash flow CAGR;
+   b. P/E, P/B, EV/EBITDA and debt-to-equity;
+   c. a discount rate from CAPM: 4.25% + beta x 5.5%, kept between 7% and 14%;
+   d. a 10-year DCF on the average free cash flow of the last 3 years, with a 2.5%
+      terminal growth rate, for a bear, base and bull growth case, converted to a
+      value per share as (DCF value - debt + cash) / shares;
+   e. the Graham value: EPS x (8.5 + 2g) x 4.4 / 5.0, with g capped at 15.
+3. Blend the base DCF and the Graham value into a fair value and compute the upside.
+
+Write exactly two paragraphs of plain prose (no headings, no bullet lists):
+- Paragraph 1 explains how the stock was valued: the inputs and assumptions used.
+- Paragraph 2 gives the results: the bear, base and bull values, the Graham value, the
+  blended fair value against today's price, and ends with a verdict written as
+  **Undervalued**, **Fairly valued** or **Overvalued** (within 15% counts as fairly
+  valued), plus one sentence saying this is not financial advice.
+
+Never do arithmetic yourself: always have math_analyst compute it.
+"""
+
+PROMPTS = {"analysis": COORDINATOR_SYSTEM_PROMPT, "valuation": VALUATION_SYSTEM_PROMPT}
+
+
+def build_multi_agent(scenario: str = "analysis"):
     math_agent = create_math_agent()
     news_agent = create_news_agent()
     price_agent = create_price_agent()
@@ -105,4 +138,4 @@ def build_multi_agent():
     agent_tools = _make_agent_tools(math_agent, news_agent, price_agent, theory_agent)
 
     llm = ChatOpenAI(model=MODEL_NAME, temperature=0)
-    return create_react_agent(llm, agent_tools, prompt=COORDINATOR_SYSTEM_PROMPT)
+    return create_react_agent(llm, agent_tools, prompt=PROMPTS[scenario])

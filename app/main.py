@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 
 from app.schemas import AnalysisRequest, AnalysisResponse
 from app.agent import build_agent
+from app import market, valuation
 
 app = FastAPI(title="agentic_trader")
 
@@ -26,13 +27,52 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/stock/{ticker}")
+def stock(ticker: str):
+    """Stock details, technical indicators and the 5 latest news items, for the dashboard."""
+    ticker = ticker.strip().upper()
+    if not ticker or len(ticker) > 12:
+        raise HTTPException(status_code=400, detail="Invalid ticker")
+    details = market.get_details(ticker)
+    if "error" in details:
+        raise HTTPException(status_code=404, detail=details["error"])
+    return {
+        "details": details,
+        "indicators": market.get_indicators(ticker),
+        "news": market.get_news(ticker, 5),
+    }
+
+
+@app.get("/api/history/{ticker}")
+def history(ticker: str, range: str = "6M"):
+    """OHLCV bars plus SMA 20/50/200 for the price chart."""
+    ticker = ticker.strip().upper()
+    if not ticker or len(ticker) > 12:
+        raise HTTPException(status_code=400, detail="Invalid ticker")
+    result = market.get_history(ticker, range)
+    if "error" in result:
+        status = 400 if result["error"].startswith("Unknown range") else 404
+        raise HTTPException(status_code=status, detail=result["error"])
+    return result
+
+
+@app.get("/api/valuation/{ticker}")
+def fair_value(ticker: str):
+    """Fair value check: DCF scenarios, Graham value, ratios and the math agent's steps."""
+    ticker = ticker.strip().upper()
+    if not ticker or len(ticker) > 12:
+        raise HTTPException(status_code=400, detail="Invalid ticker")
+    result = valuation.get_valuation(ticker)
+    if "error" in result and "price" not in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
 @app.post("/analyze", response_model=AnalysisResponse)
 async def analyze(req: AnalysisRequest):
     try:
-        executor = await build_agent()
-        result = await executor.ainvoke(
-            {"ticker": req.ticker.upper(), "question": req.question}
-        )
+        executor = await build_agent(req.scenario)
+        result = await executor.ainvoke(req.payload())
         output = result.get("output", "No answer generated")
         return AnalysisResponse(ticker=req.ticker.upper(), answer=output)
     except Exception as exc:
@@ -41,14 +81,12 @@ async def analyze(req: AnalysisRequest):
 
 @app.post("/analyze/stream")
 async def analyze_stream(req: AnalysisRequest):
-    executor = await build_agent()
+    executor = await build_agent(req.scenario)
 
     async def event_generator():
         depth = 0
         try:
-            async for event in executor.astream_events(
-                {"ticker": req.ticker.upper(), "question": req.question}
-            ):
+            async for event in executor.astream_events(req.payload()):
                 kind = event.get("event")
 
                 if kind == "on_tool_start" and event.get("name") in AGENT_TOOL_NAMES:
