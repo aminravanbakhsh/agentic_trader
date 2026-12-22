@@ -33,26 +33,41 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      # Secrets can't be read in step conditions, so expose whether AWS is set up.
+      AWS_CONFIGURED: ${{ secrets.AWS_ROLE_ARN != '' && secrets.ECR_REPOSITORY_URI != '' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Always build, so a broken Dockerfile fails CI even without AWS.
+      - name: Build image
+        run: docker build -t agentic_trader:$IMAGE_TAG .
+
+      - name: Skip push (AWS not configured)
+        if: env.AWS_CONFIGURED != 'true'
+        run: echo "::notice::AWS_ROLE_ARN / ECR_REPOSITORY_URI secrets are not set, so the image was built but not pushed to ECR."
+
       - name: Configure AWS credentials
+        if: env.AWS_CONFIGURED == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Login to Amazon ECR
+        if: env.AWS_CONFIGURED == 'true'
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build, tag, and push image
+      - name: Tag and push image
+        if: env.AWS_CONFIGURED == 'true'
         env:
-          IMAGE_TAG: ${{ github.sha }}
           ECR_REPOSITORY_URI: ${{ secrets.ECR_REPOSITORY_URI }}
         run: |
-          docker build -t agentic_trader:$IMAGE_TAG .
           docker tag agentic_trader:$IMAGE_TAG $ECR_REPOSITORY_URI:$IMAGE_TAG
+          docker tag agentic_trader:$IMAGE_TAG $ECR_REPOSITORY_URI:latest
           docker push $ECR_REPOSITORY_URI:$IMAGE_TAG
+          docker push $ECR_REPOSITORY_URI:latest
