@@ -1,0 +1,18 @@
+# Secrets: never bake them into the image; pass them at runtime instead
+# (docker run --env-file .env ...).
+.env
+.env.*
+!.env.example
+
+# Local and build clutter
+.git
+.github
+.cursor
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Rebuilt inside the image by scripts/ingest.py
+data/faiss_index/

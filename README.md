@@ -43,3 +43,16 @@ curl -X POST http://127.0.0.1:8000/analyze \
 7. test
 pytest
 
+
+## Docker
+
+Docker Desktop must be running first (`open -a Docker` on macOS).
+
+```bash
+docker build -t agentic_trader .
+docker run --rm -p 8000:8000 --env-file .env agentic_trader
+```
+
+Then open http://127.0.0.1:8000. Secrets are passed at runtime with `--env-file`;
+`.dockerignore` keeps `.env` out of the image. Without a valid `OPENAI_API_KEY`
+the app runs in offline mode.
